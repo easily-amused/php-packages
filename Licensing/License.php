@@ -834,7 +834,7 @@ class License {
 				$this->product_name,
 				'manage_options',
 				$this->license_page,
-				array( $this, 'admin_settings_page' )
+				array( $this, 'admin_settings_page_new' )
 			);
 		}
 	}
