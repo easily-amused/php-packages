@@ -135,11 +135,14 @@ class License {
 		$this->version      = $version;
 
 		// Get license keys from DB.
-		$current_license_keys = get_option( 'honors_license_key', true );
-		$current_product      = array_filter(
+		$current_license_keys = get_option( 'honors_license_key', array() );
+		if ( ! is_array( $current_license_keys ) ) {
+			$current_license_keys = array();
+		}
+		$current_product = array_filter(
 			$current_license_keys,
 			function ( $products ) {
-				return $products['product_id'] === $this->product_id;
+				return isset( $products['product_id'] ) && $products['product_id'] === $this->product_id;
 			}
 		);
 
@@ -183,6 +186,9 @@ class License {
 	public function init() {
 		// Set All Access Pass as product.
 		$ea_as_check_license_options = get_option( 'honors_license_key', array() );
+		if ( ! is_array( $ea_as_check_license_options ) ) {
+			$ea_as_check_license_options = array();
+		}
 		if ( empty( $ea_as_check_license_options ) || empty( $ea_as_check_license_options['all-access'] ) ) {
 			$ea_as_check_license_options['all-access']['product_id'] = '4730';
 			update_option( 'honors_license_key', $ea_as_check_license_options );
