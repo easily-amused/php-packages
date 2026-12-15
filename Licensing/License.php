@@ -1054,7 +1054,7 @@ class License {
 		if ( 'deactivated' === $license_data->license || 'failed' === $license_data->license ) {
 			$this->delete( $product_slug, 'licence_key' );
 			$this->delete( $product_slug, 'status' );
-			delete_option( 'honors_' . $product_slug . '_license_status' );
+			delete_option( $this->old_option_name( $product_slug, 'status' ) );
 			if ( 'all-access' === $product_slug ) {
 				$config = include_once __DIR__ . '/config.php';
 				foreach ( $config as $product_slug => $value ) {
@@ -1197,12 +1197,24 @@ class License {
 		}
 
 		// The older class kept the key after deactivating and removed only the status.
-		if ( 'valid' !== get_option( 'honors_' . $product_slug . '_license_status' ) ) {
+		if ( 'valid' !== get_option( $this->old_option_name( $product_slug, 'status' ) ) ) {
 			return;
 		}
 
-		$this->update( $product_slug, 'licence_key', trim( get_option( 'honors_' . $product_slug . '_license_key', '' ) ) );
+		$this->update( $product_slug, 'licence_key', trim( get_option( $this->old_option_name( $product_slug, 'key' ), '' ) ) );
 		$this->update( $product_slug, 'status', 'valid' );
+	}
+
+	/**
+	 * Name of an option where an older version of this class saved a license.
+	 *
+	 * @param string $product_slug Product slug.
+	 * @param string $field        Either 'key' or 'status'.
+	 *
+	 * @return string
+	 */
+	private function old_option_name( $product_slug, $field ) {
+		return 'honors_' . $product_slug . '_license_' . $field;
 	}
 
 	/**
