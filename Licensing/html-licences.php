@@ -100,8 +100,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 						<div class="plugin-licence">
 						<?php
 						$notices = $this->get_messages( $product_slug );
-						foreach ( $notices as $message ) {
-							echo '<div class="notice inline notice-error honors-license-notice"><p>' . wp_kses_post( $message ) . '</p></div>';
+						if ( ! is_array( $notices ) ) {
+							echo '<div class="notice inline notice-success honors-license-notice"><p>' . wp_kses_post( $notices ) . '</p></div>';
+						} else {
+							foreach ( $notices as $message ) {
+								echo '<div class="notice inline notice-error honors-license-notice"><p>' . wp_kses_post( $message ) . '</p></div>';
+							}
 						}
 						?>
 							<form method="post">

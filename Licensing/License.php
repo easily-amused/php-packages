@@ -113,6 +113,15 @@ class License {
 	private $licence_messages = array();
 
 	/**
+	 * The slug each active plugin's license is saved under, by plugin file.
+	 *
+	 * Static, because one instance draws the license page for every plugin.
+	 *
+	 * @var array
+	 */
+	private static $license_slugs = array();
+
+	/**
 	 * Construct
 	 *
 	 * @param string  $name        Plugin name.
@@ -134,17 +143,11 @@ class License {
 		$this->product_slug = $admin_slug;
 		$this->version      = $version;
 
-		// Get license keys from DB.
-		$current_license_keys = get_option( 'honors_license_key', true );
-		$current_product      = array_filter(
-			$current_license_keys,
-			function ( $products ) {
-				return $products['product_id'] === $this->product_id;
-			}
-		);
-
-		$current_product_licence = array_shift( $current_product );
-		$this->user_license_key  = $current_product_licence['licence_key'] ?? '';
+		// The license page creates instances without a plugin.
+		if ( $plugin_file ) {
+			$this->maybe_convert_options( $this->product_slug );
+			$this->load_license();
+		}
 
 		$this->cache_key = 'edd_sl_' . md5( serialize( $this->slug . $this->user_license_key ) );
 
@@ -171,6 +174,37 @@ class License {
 		if ( $init ) {
 			$this->init();
 		}
+	}
+
+	/**
+	 * Find this plugin's license key and the slug it is saved under.
+	 *
+	 * Usually that is the slug the plugin registers. The All Access pass saves its key under the slugs in config.php,
+	 * which can differ, so saved licenses are also matched by product ID.
+	 *
+	 * @return void
+	 */
+	private function load_license() {
+		$licenses   = get_option( 'honors_license_key', array() );
+		$all_access = $licenses['all-access']['licence_key'] ?? '';
+		$slug       = $this->product_slug;
+		$key        = $licenses[ $slug ]['licence_key'] ?? '';
+
+		foreach ( $licenses as $saved_slug => $license ) {
+			if ( empty( $license['licence_key'] ) || (int) ( $license['product_id'] ?? 0 ) !== (int) $this->product_id ) {
+				continue;
+			}
+
+			// An All Access key replaces a single key, as it does when the pass is activated.
+			if ( ! $key || $license['licence_key'] === $all_access ) {
+				$slug = $saved_slug;
+				$key  = $license['licence_key'];
+			}
+		}
+
+		// Plugins that config.php doesn't list still get the All Access key.
+		$this->user_license_key             = $key ? $key : $all_access;
+		self::$license_slugs[ $this->name ] = $slug;
 	}
 
 	/**
@@ -778,7 +812,7 @@ class License {
 		switch ( $_POST['action'] ) {
 			case 'activate':
 				if ( empty( $_POST['licence_key'] ) ) {
-					$this->licence_messages[ $product_slug ] = esc_html( 'Please enter a valid license key in order to activate this plugin\'s license.' );
+					$this->licence_messages[ $product_slug ][] = esc_html( 'Please enter a valid license key in order to activate this plugin\'s license.' );
 					break;
 				}
 
@@ -850,7 +884,7 @@ class License {
 		$product_id = $this->get( $product_slug, 'product_id' );
 
 		if ( empty( $product_id ) ) {
-			$this->licence_messages[ $product_slug ] = 'An error occurred. Please install the latest version of the plugin from HonorsWP and try again.';
+			$this->licence_messages[ $product_slug ][] = 'An error occurred. Please install the latest version of the plugin from HonorsWP and try again.';
 			return;
 		}
 
@@ -879,9 +913,9 @@ class License {
 		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
 
 			if ( is_wp_error( $response ) ) {
-				$this->licence_messages[ $product_slug ] = $response->get_error_message();
+				$this->licence_messages[ $product_slug ][] = $response->get_error_message();
 			} else {
-				$this->licence_messages[ $product_slug ] = 'An error occurred, please try again.';
+				$this->licence_messages[ $product_slug ][] = 'An error occurred, please try again.';
 			}
 		} else {
 			$license_data = json_decode( wp_remote_retrieve_body( $response ) );
@@ -946,21 +980,23 @@ class License {
 				'body'      => $api_params,
 			)
 		);
-		// error_log(print_r(['check edd response', $response], true));
 		// make sure the response came back okay.
 		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
 
 			if ( is_wp_error( $response ) ) {
-				$this->licence_messages[ $product_slug ] = $response->get_error_message();
+				$this->licence_messages[ $product_slug ][] = $response->get_error_message();
 			} else {
-				$this->licence_messages[ $product_slug ] = 'An error occurred, please try again.';
+				$this->licence_messages[ $product_slug ][] = 'An error occurred, please try again.';
 			}
+			return;
 		}
 
 		// decode the license data.
 		$license_data = json_decode( wp_remote_retrieve_body( $response ) );
 
-		$this->licence_messages[ $product_slug ] = 'The license is ' . $license_data->license;
+		$message = 'The license is ' . $license_data->license;
+
+		$this->licence_messages[ $product_slug ] = 'valid' === $license_data->license ? $message : array( $message );
 	}
 
 	/**
@@ -1005,10 +1041,11 @@ class License {
 		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
 
 			if ( is_wp_error( $response ) ) {
-				$this->licence_messages[ $product_slug ] = $response->get_error_message();
+				$this->licence_messages[ $product_slug ][] = $response->get_error_message();
 			} else {
-				$this->licence_messages[ $product_slug ] = 'An error occurred, please try again.';
+				$this->licence_messages[ $product_slug ][] = 'An error occurred, please try again.';
 			}
+			return;
 		}
 
 		// decode the license data.
@@ -1017,6 +1054,7 @@ class License {
 		if ( 'deactivated' === $license_data->license || 'failed' === $license_data->license ) {
 			$this->delete( $product_slug, 'licence_key' );
 			$this->delete( $product_slug, 'status' );
+			delete_option( 'honors_' . $product_slug . '_license_status' );
 			if ( 'all-access' === $product_slug ) {
 				$config = include_once __DIR__ . '/config.php';
 				foreach ( $config as $product_slug => $value ) {
@@ -1061,7 +1099,7 @@ class License {
 			}
 
 			$data['_filename']     = $filename;
-			$data['_product_slug'] = strtolower( str_replace( ' ', '-', $data['Name'] ) );
+			$data['_product_slug'] = self::$license_slugs[ $filename ] ?? strtolower( str_replace( ' ', '-', $data['Name'] ) );
 			$data['_product_name'] = $data['Name'];
 			$data['_type']         = 'plugin';
 
@@ -1144,24 +1182,27 @@ class License {
 
 
 	/**
-	 * Maybe convert old options
+	 * Copy a license that an older version of this class saved in its own options.
+	 *
+	 * The old options stay in place, because another plugin on the site may still bundle the older class.
 	 *
 	 * @param string $product_slug Product slug.
 	 *
 	 * @return void
 	 */
 	private function maybe_convert_options( $product_slug ) {
-		$old_license_key_key    = 'honors_' . $product_slug . '_license_key';
-		$old_license_status_key = 'honors_' . $product_slug . '_license_status';
-		// Retrieve the license from the database.
-		$existing_license = trim( get_option( $old_license_key_key ) );
-		$existing_status  = get_option( $old_license_status_key, false );
-		if ( ! empty( $license ) ) {
-			$this->update( $product_slug, 'licence_key', $existing_license );
-			$this->update( $product_slug, 'status', $existing_status );
-			delete_option( $old_license_key_key );
-			delete_option( $old_license_status_key );
+		$options = get_option( 'honors_license_key', array() );
+		if ( ! empty( $options[ $product_slug ]['licence_key'] ) ) {
+			return;
 		}
+
+		// The older class kept the key after deactivating and removed only the status.
+		if ( 'valid' !== get_option( 'honors_' . $product_slug . '_license_status' ) ) {
+			return;
+		}
+
+		$this->update( $product_slug, 'licence_key', trim( get_option( 'honors_' . $product_slug . '_license_key', '' ) ) );
+		$this->update( $product_slug, 'status', 'valid' );
 	}
 
 	/**
