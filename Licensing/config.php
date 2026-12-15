@@ -54,6 +54,9 @@ return [
 	'glossary-by-honors-wp'                           => [
 		'product_id' => 25940,
 	],
+	'powerpack-premium-for-learndash'                 => [
+		'product_id' => 6611,
+	],
 	'private-message-for-learndash'                   => [
 		'product_id' => 6615,
 	],
