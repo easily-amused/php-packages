@@ -812,7 +812,7 @@ class License {
 		switch ( $_POST['action'] ) {
 			case 'activate':
 				if ( empty( $_POST['licence_key'] ) ) {
-					$this->licence_messages[ $product_slug ][] = esc_html( 'Please enter a valid license key in order to activate this plugin\'s license.' );
+					$this->licence_messages[ $product_slug ][] = esc_html( "Please enter a valid license key in order to activate this plugin's license." );
 					break;
 				}
 
